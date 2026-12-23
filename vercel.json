@@ -1,0 +1,10 @@
+{
+  "buildCommand": "npm run build",
+  "framework": "nextjs",
+  "env": {
+    "BUNNY_STORAGE_API_KEY": "@bunny_storage_api_key",
+    "BUNNY_STORAGE_ZONE":    "@bunny_storage_zone",
+    "BUNNY_CDN_HOST":        "@bunny_cdn_host",
+    "BUNNY_TOKEN_AUTH_KEY":  "@bunny_token_auth_key"
+  }
+}
