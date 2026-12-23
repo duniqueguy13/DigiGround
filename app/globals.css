@@ -3,7 +3,19 @@
 @tailwind utilities;
 
 @layer base {
-  body {
-    @apply bg-[#020617] text-white;
+  :root {
+    --accent: #c0392b;
+    --accent-h: #e74c3c;
+    --bg: #000000;
+    --panel: #0d0d0d;
+    --card: #111111;
+    --border: #1f1f1f;
+    --text: #f0f0f0;
+    --muted: #666666;
   }
+  body { @apply bg-black text-[#f0f0f0] antialiased; }
+  * { box-sizing: border-box; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: #0a0a0a; }
+  ::-webkit-scrollbar-thumb { background: #2a2a2a; border-radius: 3px; }
 }

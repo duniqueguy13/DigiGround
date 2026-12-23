@@ -1,37 +1,29 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
-  darkMode: ['class'],
+  darkMode: 'class',
   content: [
-    './pages/**/*.{ts,tsx}',
-    './components/**/*.{ts,tsx}',
-    './app/**/*.{ts,tsx}',
-    './src/**/*.{ts,tsx}',
-    './*.{ts,tsx}',
+    './app/**/*.{ts,tsx,js,jsx}',
+    './components/**/*.{ts,tsx,js,jsx}',
     './Drop.tsx',
   ],
   theme: {
     extend: {
       colors: {
-        // BLURR Cosmic Color Scheme
-        cosmic: {
-          bg: '#020617',
-          dark: '#0c1838',
-          cyan: '#22d3ee',
-          fire: '#fb923c',
+        dg: {
+          accent:  '#c0392b',
+          accentH: '#e74c3c',
+          dim:     '#7a1f17',
+          bg:      '#000000',
+          panel:   '#0d0d0d',
+          card:    '#111111',
+          border:  '#1f1f1f',
+          text:    '#f0f0f0',
+          muted:   '#666666',
         },
       },
       animation: {
         'spin-slow': 'spin 20s linear infinite',
-        'pulse-glow': 'pulse-glow 2s ease-in-out infinite',
-      },
-      keyframes: {
-        'pulse-glow': {
-          '0%, 100%': { opacity: 0.5 },
-          '50%': { opacity: 1 },
-        },
-      },
-      backdropBlur: {
-        xs: '2px',
+        'pulse-slow': 'pulse 3s ease-in-out infinite',
       },
     },
   },

@@ -1,25 +1,16 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  async rewrites() {
-    return [
-      {
-        source: '/:fileId',
-        destination: '/api/drop/file/:fileId',
-      },
-    ];
-  },
   async headers() {
-    return [
-      {
-        source: '/api/:path*',
-        headers: [
-          { key: 'Access-Control-Allow-Origin', value: '*' },
-          { key: 'Access-Control-Allow-Methods', value: 'GET,POST,DELETE' },
-          { key: 'Access-Control-Allow-Headers', value: '*' },
-        ],
-      },
-    ];
+    return [{
+      source: '/api/:path*',
+      headers: [
+        { key: 'Access-Control-Allow-Origin',  value: '*' },
+        { key: 'Access-Control-Allow-Methods', value: 'GET,POST,PATCH,DELETE,OPTIONS' },
+        { key: 'Access-Control-Allow-Headers', value: '*' },
+      ],
+    }];
   },
+  images: { unoptimized: true },
 };
 
 module.exports = nextConfig;

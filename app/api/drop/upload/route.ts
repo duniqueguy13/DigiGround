@@ -1,111 +1,73 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
-import { generateAdjectiveAnimalName } from '@/lib/name-generator';
+import { randomUUID } from 'crypto';
+import { shortId } from '@/lib/short-id';
+import { bunnyEnabled, uploadBuffer, cdnUrl } from '@/lib/bunny';
+import { db, saveDb } from '@/lib/db';
+import path from 'path';
+import fs from 'fs';
 
-// Disable body parser for file uploads
 export const runtime = 'nodejs';
-export const dynamic = 'force-dynamic';
 
-// Initialize R2 client
-const r2Client = new S3Client({
-  region: 'auto',
-  endpoint: process.env.R2_ENDPOINT,
-  credentials: {
-    accessKeyId: process.env.R2_ACCESS_KEY_ID!,
-    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
-  },
-});
+const MAX_FILE_MB    = Number(process.env.MAX_FILE_MB    || 2048);
+const LOCAL_STORAGE  = path.join(process.cwd(), 'storage');
 
-const BUCKET_NAME = process.env.R2_BUCKET_NAME || 'blurr-drop-odin';
-
-// Tier limits
-const TIER_LIMITS = {
-  free: {
-    maxFileSize: 500 * 1024 * 1024, // 500 MB
-    maxExpiration: 7 * 24 * 60 * 60 * 1000, // 7 days
-  },
-  paid: {
-    maxFileSize: 5 * 1024 * 1024 * 1024, // 5 GB
-    maxExpiration: 365 * 24 * 60 * 60 * 1000, // 1 year
-  },
-};
-
-export async function POST(request: NextRequest) {
+export async function POST(req: NextRequest) {
   try {
-    const formData = await request.formData();
-    const file = formData.get('file') as File;
-    const tier = (formData.get('tier') as string) || 'free';
-    const userId = formData.get('userId') as string | null;
-    const expirationDays = parseInt(formData.get('expirationDays') as string) || 7;
+    const form   = await req.formData();
+    const file   = form.get('file') as File | null;
+    const expDays= Number(form.get('expirationDays') || '7');
 
-    if (!file) {
-      return NextResponse.json(
-        { error: 'No file provided' },
-        { status: 400 }
-      );
+    if (!file) return NextResponse.json({ error: 'No file' }, { status: 400 });
+    if (file.size > MAX_FILE_MB * 1024 * 1024)
+      return NextResponse.json({ error: `File exceeds ${MAX_FILE_MB} MB` }, { status: 413 });
+
+    const id         = randomUUID();
+    const code       = shortId(8);
+    const safeName   = path.basename(file.name).replace(/[^\w.\-]/g, '_').slice(0, 200);
+    const remotePath = `dg/${id}/${safeName}`;
+    const buf        = Buffer.from(await file.arrayBuffer());
+    const expiresAt  = expDays > 0
+      ? new Date(Date.now() + expDays * 86_400_000).toISOString()
+      : null;
+
+    let storedRemote = false;
+    if (bunnyEnabled) {
+      try { await uploadBuffer(buf, remotePath); storedRemote = true; }
+      catch (e) { console.error('bunny upload failed:', (e as Error).message); }
     }
 
-    // Validate file size based on tier
-    const maxSize = TIER_LIMITS[tier as 'free' | 'paid'].maxFileSize;
-    if (file.size > maxSize) {
-      return NextResponse.json({
-        error: `File size exceeds ${tier} tier limit of ${maxSize / 1024 / 1024}MB`,
-      }, { status: 400 });
+    let localPath: string | null = null;
+    if (!storedRemote) {
+      fs.mkdirSync(LOCAL_STORAGE, { recursive: true });
+      localPath = path.join(LOCAL_STORAGE, `${id}_${safeName}`);
+      fs.writeFileSync(localPath, buf);
     }
 
-    // Generate unique file ID
-    const fileId = generateAdjectiveAnimalName();
-    const fileExtension = file.name.split('.').pop() || '';
-    const fileName = `${fileId}${fileExtension ? `.${fileExtension}` : ''}`;
-    const storagePath = userId
-      ? `drop/${userId}/${fileName}`
-      : `drop/public/${fileName}`;
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3044';
+    const deliveryUrl = storedRemote
+      ? cdnUrl(remotePath, 3600)
+      : `/api/drop/local/${id}_${safeName}`;
 
-    // Convert file to buffer
-    const arrayBuffer = await file.arrayBuffer();
-    const fileBuffer = Buffer.from(arrayBuffer);
+    db.files[id] = {
+      id, code, name: file.name.slice(0, 200),
+      size: file.size, mime: file.type || 'application/octet-stream',
+      remotePath: storedRemote ? remotePath : null,
+      localPath, uploadedAt: new Date().toISOString(),
+      expiresAt, bundleId: null,
+    };
+    saveDb();
 
-    // Upload to R2
-    const uploadCommand = new PutObjectCommand({
-      Bucket: BUCKET_NAME,
-      Key: storagePath,
-      Body: fileBuffer,
-      ContentType: file.type || 'application/octet-stream',
-      Metadata: {
-        originalName: file.name,
-        uploadedBy: userId || 'anonymous',
-        tier,
-        uploadedAt: new Date().toISOString(),
-      },
-    });
-
-    await r2Client.send(uploadCommand);
-
-    // Calculate expiration
-    const expiresAt = new Date(Date.now() + expirationDays * 24 * 60 * 60 * 1000);
-
-    // Build URLs
-    const publicUrl = `${process.env.R2_PUBLIC_URL}/${storagePath}`;
-    const shareUrl = `${process.env.NEXT_PUBLIC_DROP_URL}/${fileName}`;
-
-    // Return success response
     return NextResponse.json({
-      id: fileId,
-      name: file.name,
-      size: file.size,
-      url: publicUrl,
-      shareUrl: shareUrl,
-      expiresAt: expiresAt.toISOString(),
+      id, code,
+      name:      file.name,
+      size:      file.size,
+      mime:      file.type,
+      url:       deliveryUrl,
+      shareUrl:  `${appUrl}/f/${code}`,
+      expiresAt,
     });
-  } catch (error) {
-    console.error('Upload error:', error);
-    return NextResponse.json(
-      { 
-        error: 'Upload failed', 
-        message: error instanceof Error ? error.message : 'Unknown error',
-        details: error 
-      },
-      { status: 500 }
-    );
+  } catch (err) {
+    console.error('upload error:', err);
+    return NextResponse.json({ error: 'Upload failed' }, { status: 500 });
   }
 }

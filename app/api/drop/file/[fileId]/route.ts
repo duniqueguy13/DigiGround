@@ -1,43 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+import { bunnyEnabled, cdnUrl } from '@/lib/bunny';
+
+export const runtime = 'nodejs';
 
 export async function GET(
-  request: NextRequest,
+  _req: NextRequest,
   { params }: { params: { fileId: string } }
 ) {
-  try {
-    const { fileId } = params;
+  // fileId is the short code
+  const record = Object.values(db.files).find((f) => f.code === params.fileId);
+  if (!record) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-    // Demo mode - return mock file info
-    return NextResponse.json({
-      id: fileId,
-      name: 'demo-file.pdf',
-      size: 1024000,
-      url: `https://r2.blurr.cloud/drop/demo/${fileId}`,
-      shareUrl: `http://localhost:3000/${fileId}`,
-      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-      createdAt: new Date().toISOString(),
-    });
-  } catch (error) {
-    console.error('File fetch error:', error);
-    return NextResponse.json(
-      { error: 'Failed to fetch file' },
-      { status: 500 }
-    );
-  }
-}
+  if (record.expiresAt && new Date(record.expiresAt) < new Date())
+    return NextResponse.json({ error: 'File expired' }, { status: 410 });
 
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: { fileId: string } }
-) {
-  try {
-    // Demo mode - simulate successful deletion
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    console.error('File delete error:', error);
-    return NextResponse.json(
-      { error: 'Failed to delete file' },
-      { status: 500 }
-    );
-  }
+  const url = record.remotePath && bunnyEnabled
+    ? cdnUrl(record.remotePath, 3600)
+    : record.localPath ? `/api/drop/local/${record.id}` : null;
+
+  if (!url) return NextResponse.json({ error: 'File not available' }, { status: 404 });
+
+  return NextResponse.redirect(url, 302);
 }
